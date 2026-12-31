@@ -1,0 +1,8 @@
+{
+  "name": "ordering-bugs",
+  "description": "Finds ordering bugs in Go services and confirms them on the real code",
+  "owner": { "name": "hirunefu" },
+  "plugins": [
+    { "name": "ordering-bugs", "source": "./", "description": "Finds ordering bugs in Go services and confirms them on the real code" }
+  ]
+}
