@@ -57,7 +57,10 @@ go run <this repository>/skills/ordering-bugs/scripts/ordering.go pack GUARANTEE
 
 In the directories that you name, files whose names suggest state or secrets are skipped, but nothing looks at the contents. Do not name files with secrets.
 
-`find` runs the test that Claude wrote without you seeing it first. It does so in a sandbox (`sandbox-exec` on macOS; bubblewrap on Linux, which has not been tested yet): no network, no writing outside a temporary directory, no reading in your home directory. It has not been tested with the sandbox of Claude Code itself switched on; if that gets in the way, run `find` from a shell. Read `replay_test.go` before you run the tests yourself or commit them.
+`find` runs the test that Claude wrote without you seeing it first. It does so in a sandbox (`sandbox-exec` on macOS, bubblewrap on Linux): no network, no writing outside a temporary directory, no reading in your home directory. If the sandbox does not start, `find` stops before it asks Claude. Read `replay_test.go` before you run the tests yourself or commit them.
+
+- On Linux, only the tests of this repository have been run, on Ubuntu 24.04 and 26.04, and not yet `find` with Claude. With its default settings, Ubuntu 24.04 does not let bubblewrap start. `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` changes that until the next boot, but it lifts the restriction for all other programs too.
+- It has not been tested with the sandbox of Claude Code itself switched on. If that gets in the way, run `find` from a shell.
 
 ## Results
 

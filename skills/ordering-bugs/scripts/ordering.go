@@ -674,21 +674,29 @@ func (t *tree) run(pkg string, env []string, binary string, args ...string) (str
 	return string(out), err
 }
 
-// sandbox returns the command prefix for programs that a model wrote and nobody has read.
+// sandbox returns the command prefix for programs that a model wrote and nobody has read, after trying it once.
 func sandbox(temp string) ([]string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
+	var box []string
 	switch runtime.GOOS {
 	case "darwin":
-		return []string{"/usr/bin/sandbox-exec", "-p", fmt.Sprintf(`(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath %q) (literal "/dev/null"))(deny file-read* (subpath %q))(allow file-read* (subpath %q))`, temp, home, temp)}, nil
+		box = []string{"/usr/bin/sandbox-exec", "-p", fmt.Sprintf(`(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath %q) (literal "/dev/null"))(deny file-read* (subpath %q))(allow file-read* (subpath %q))`, temp, home, temp)}
 	case "linux":
+		// A read-only mount does not keep a program from talking to a Unix socket, so /run and /tmp are hidden too.
 		if path, err := exec.LookPath("bwrap"); err == nil {
-			return []string{path, "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--tmpfs", home, "--dev", "/dev", "--proc", "/proc", "--bind", temp, temp}, nil
+			box = []string{path, "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--tmpfs", "/run", "--tmpfs", "/tmp", "--tmpfs", home, "--dev", "/dev", "--proc", "/proc", "--bind", temp, temp}
 		}
 	}
-	return nil, errors.New("find runs tests that a model wrote and needs a sandbox: macOS, or Linux with bubblewrap (bwrap) installed. In a throwaway machine you can pass -no-sandbox instead")
+	if box == nil {
+		return nil, errors.New("find runs tests that a model wrote and needs a sandbox: macOS, or Linux with bubblewrap (bwrap) installed. In a throwaway machine you can pass -no-sandbox instead")
+	}
+	if text, err := exec.Command(box[0], append(box[1:], "/bin/sh", "-c", ":")...).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("the sandbox does not start here, perhaps because this runs in another sandbox or a container (%v): %s", err, strings.TrimSpace(string(text)))
+	}
+	return box, nil
 }
 
 type job struct {

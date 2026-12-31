@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Run with: go test ordering.go ordering_test.go
@@ -285,20 +287,89 @@ func TestStore(t *testing.T) {
 func TestSandboxHoldsBack(t *testing.T) {
 	temp, _ := filepath.EvalSymlinks(t.TempDir())
 	box, err := sandbox(temp)
-	if err != nil {
+	if err != nil && os.Getenv("CI") == "" {
 		t.Skip(err)
+	} else if err != nil {
+		t.Fatal(err)
 	}
+	shell := func(prefix []string, command string) string {
+		args := append(slices.Clone(prefix), "/bin/sh", "-c", command)
+		text, _ := exec.Command(args[0], args[1:]...).CombinedOutput()
+		return string(text)
+	}
+	inside := filepath.Join(temp, "inside")
+	if text := shell(box, "echo x > "+inside); !exists(inside) {
+		t.Error("writing in the temporary directory must work:", text)
+	}
+
 	home, _ := os.UserHomeDir()
-	try := func(command string) error {
-		return exec.Command(box[0], append(box[1:], "/bin/sh", "-c", command)...).Run()
-	}
-	if err := try("echo x > " + temp + "/inside"); err != nil {
-		t.Error("writing in the temporary directory:", err)
-	}
-	for _, command := range []string{"ls " + home, "echo x > /private/tmp/ordering-outside", "/usr/bin/curl -m 3 -s http://127.0.0.1:1 || [ $? = 7 ] && exit 1", "/usr/bin/nc -z -w 2 1.1.1.1 53"} {
-		if try(command) == nil {
-			t.Errorf("%q must fail", command)
+	names, _ := os.ReadDir(home)
+	seen := strings.Split(shell(box, "ls -A "+home), "\n")
+	for _, name := range names {
+		if slices.Contains(seen, name.Name()) {
+			t.Errorf("%s is visible in the home directory", name.Name())
 		}
+	}
+
+	// Each command must work without the sandbox; otherwise its failure inside would show nothing.
+	other, err := os.MkdirTemp("", "box") // short, because the path of a Unix socket is limited
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(other)
+	tcp, socket := listen(t, "tcp", "127.0.0.1:0"), listen(t, "unix", filepath.Join(other, "s"))
+	file := filepath.Join(other, "file")
+	for command, happened := range map[string]func() bool{
+		"echo x > " + file:                                        func() bool { defer os.Remove(file); return exists(file) },
+		"curl -m 3 -s http://" + tcp.addr:                         tcp.called,
+		"curl -m 3 -s --unix-socket " + socket.addr + " http://x": socket.called,
+	} {
+		if text := shell(box, command); happened() {
+			t.Errorf("%q works in the sandbox: %s", command, text)
+		}
+		if text := shell(nil, command); !happened() {
+			t.Errorf("%q does not work without the sandbox either: %s", command, text)
+		}
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+type listener struct {
+	addr  string
+	calls chan bool
+}
+
+func listen(t *testing.T, network, address string) listener {
+	l, err := net.Listen(network, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	calls := make(chan bool, 10)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			calls <- true
+			c.Close()
+		}
+	}()
+	return listener{l.Addr().String(), calls}
+}
+
+// called tells whether somebody has connected since the last time.
+func (l listener) called() bool {
+	select {
+	case <-l.calls:
+		return true
+	case <-time.After(300 * time.Millisecond):
+		return false
 	}
 }
 

@@ -66,7 +66,10 @@ go run <このリポジトリ>/skills/ordering-bugs/scripts/ordering.go pack GUA
 
 指定したディレクトリの中では、Terraform の状態や秘密情報を思わせる名前のファイルを飛ばす。ただし、中身は調べない。秘密情報を含むファイルを指定してはならない。
 
-`find` は、Claude が書いたテストを、人が読む前に実行する。実行にはサンドボックスを使い、ネットワーク、一時ディレクトリの外への書き込み、ホームディレクトリの読み取りを禁じる。macOS では `sandbox-exec`、Linux では bubblewrap を使うが、Linux ではまだ試していない。Claude Code 自体のサンドボックスを有効にした状態でも試していない。それが妨げになる場合は、シェルから `find` を動かす。テストを自分で実行したりコミットしたりする前に、`replay_test.go` を読むこと。
+`find` は、Claude が書いたテストを、人が読む前に実行する。実行にはサンドボックスを使い、ネットワーク、一時ディレクトリの外への書き込み、ホームディレクトリの読み取りを禁じる。macOS では `sandbox-exec`、Linux では bubblewrap を使う。サンドボックスが起動しなければ、`find` は Claude を呼ぶ前に止まる。テストを自分で実行したりコミットしたりする前に、`replay_test.go` を読むこと。
+
+- Linux では、Ubuntu 24.04 と 26.04 でこのリポジトリのテストを実行しただけで、Claude を呼ぶ `find` はまだ試していない。Ubuntu 24.04 の初期設定では bubblewrap が起動しない。`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` を実行すると次の再起動まで使えるが、ほかのすべてのプログラムに対する制限も外れる。
+- Claude Code 自体のサンドボックスを有効にした状態では試していない。それが妨げになる場合は、シェルから `find` を動かす。
 
 ## 計測の結果
 
