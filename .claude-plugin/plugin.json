@@ -1,6 +1,6 @@
 {
   "name": "ordering-bugs",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Finds bugs in Go services that need redelivery, retries, lost answers, reordering or mismatched settings to show up, and confirms them on the real code",
   "license": "MIT",
   "author": { "name": "hirunefu" }

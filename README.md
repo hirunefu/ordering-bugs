@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 Finds bugs in Go services that show up only when a message arrives twice, an answer gets lost, a transaction runs again, a reservation expires at the wrong moment, or a constant and a Terraform value do not fit together. Confirms each one on your real code and leaves a regression test.
 
-Built for Go and Terraform on Google Cloud (Spanner, Pub/Sub, BigQuery, Cloud Run, GKE). The tool itself needs only Go 1.25 or later, git and [Claude Code](https://code.claude.com). The `go` line in your `go.mod` has to say 1.22 or later.
+Built for Go and Terraform on Google Cloud (Spanner, Pub/Sub, BigQuery, Cloud Run, GKE). The tool itself needs only Go 1.25 or later, git, and [Claude Code](https://code.claude.com) or [GitHub Copilot](#with-github-copilot). The `go` line in your `go.mod` has to say 1.22 or later.
 
 ## How it works
 
@@ -46,6 +46,44 @@ Useful flags of `find`: `-model` (default `sonnet`, whatever model your Claude C
 You need a way to build the services in a test, with fakes for the database, the queue and the outside calls. Without that, write it first; the tool cannot replay anything otherwise.
 
 Not sure where to start? `/ordering-bugs:ordering-survey` lists the flows that change state, ranks them, checks ten common mistakes, and drafts the guarantees. It has been tried only once, on one of our own test repositories: it took 3 minutes and 1.08 dollars at list price, and its list of suspected problems contained all 8 planted bugs.
+
+## With GitHub Copilot
+
+This does not need Claude Code. Copilot reads the code and writes the list of suspected bugs itself, and the tool checks it in the same way.
+
+It has not been tried in Copilot itself yet. The installation steps follow the documentation of [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/plugins-finding-installing) and [VS Code](https://code.visualstudio.com/docs/copilot/customization/agent-plugins). As a stand-in, Claude Code with Sonnet 5.6 at `medium` effort followed the same skill by itself, twice on each of the two modules [below](#results). It found all 10 planted bugs each time, without false reports, in 3 to 5 minutes and for 0.55 dollars on average at list price.
+
+For Copilot CLI, install the plugin from a shell:
+
+```
+copilot plugin marketplace add hirunefu/ordering-bugs
+copilot plugin install ordering-bugs@ordering-bugs
+```
+
+In VS Code, run "Chat: Install Plugin from Source" from the Command Palette and enter `https://github.com/hirunefu/ordering-bugs`. If your organization does not allow plugins, copy the skills instead. Copilot CLI and VS Code both read this directory:
+
+```
+git clone https://github.com/hirunefu/ordering-bugs
+mkdir -p ~/.copilot/skills
+cp -R ordering-bugs/skills/* ~/.copilot/skills/
+```
+
+To share them with everybody who works on a repository, copy them to `.github/skills/` there.
+
+Then start Copilot in the root directory of your Go module, in agent mode in VS Code, and ask:
+
+```
+Use the /ordering-bugs skill with GUARANTEES.md terraform ./services/orders/...
+```
+
+In VS Code the name of a skill from a plugin starts with the name of the plugin: `/ordering-bugs:ordering-bugs`. `/skills list` in Copilot CLI shows whether the skill is there and under which name. Unless you have allowed it already, Copilot asks before it runs `go run`. The results are the same files in `ordering/`. To find flows to start with, use the `ordering-survey` skill in the same way.
+
+What is different:
+
+- You choose the model in Copilot. The options of `find` do not apply.
+- The table with the results below does not cover this way.
+- The code goes to Copilot instead of Claude Code. The skill tells Copilot to read only `ordering/question.md`, which holds what the tool has packed, but nothing keeps it from opening other files.
+- The tests run in the same sandbox as below. Copilot CLI has a sandbox of its own, which is off by default. If it is on, the one of this tool may not start inside it.
 
 ## What leaves your machine
 

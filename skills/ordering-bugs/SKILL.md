@@ -5,6 +5,8 @@ argument-hint: "GUARANTEES.md terraform ./services/orders/..."
 allowed-tools: Bash(go run *)
 ---
 
+If you are not Claude Code, for example GitHub Copilot, follow [without-claude-code.md](without-claude-code.md) instead of this page.
+
 A program does the work: it asks a model once in a separate call, then confirms every bug by running the code. Do not read the code yourself; that would only cost tokens.
 
 1. If the arguments name no file with guarantees, or it does not exist, stop. Tell the user to write one or to run the `ordering-survey` skill.

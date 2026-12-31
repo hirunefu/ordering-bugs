@@ -4,7 +4,7 @@
 
 Go のサービスから、特定の順番で出来事が起きたときだけ現れるバグを探すツールである。メッセージが2回届く、応答が失われる、トランザクションが再実行される、予約が間の悪いときに期限切れになる、コードの定数と Terraform の値が合わない、といった場合を扱う。見つけたバグは1つずつ実際のコードで確かめ、回帰テストとして残す。
 
-対象は Google Cloud（Spanner、Pub/Sub、BigQuery、Cloud Run、GKE）で動かす Go と Terraform のコードである。ツールを動かすのに必要なのは Go 1.25 以降、git、[Claude Code](https://code.claude.com) だけである。対象の `go.mod` の `go` の行は 1.22 以降でなければならない。
+対象は Google Cloud（Spanner、Pub/Sub、BigQuery、Cloud Run、GKE）で動かす Go と Terraform のコードである。ツールを動かすのに必要なのは Go 1.25 以降と git、それに [Claude Code](https://code.claude.com) か [GitHub Copilot](#github-copilot-で使う) だけである。対象の `go.mod` の `go` の行は 1.22 以降でなければならない。
 
 ## 仕組み
 
@@ -55,6 +55,44 @@ go run <このリポジトリ>/skills/ordering-bugs/scripts/ordering.go find GUA
 サービスをテストの中で組み立てられることが前提である。データベース、キュー、外部の呼び出しには、代わりになるフェイクが要る。なければ先に用意する。フェイクがないと、ツールは出来事を再現できない。
 
 どこから始めるか迷ったら、`/ordering-bugs:ordering-survey` を使う。状態を変える流れを一覧にして順位を付け、よくある誤りを10項目確かめ、保証の下書きを作る。これは自作の試験用リポジトリで1回試しただけである。3分、定価で1.08ドルかかり、疑わしい問題の一覧には、仕込んだ8つのバグが全部入っていた。
+
+## GitHub Copilot で使う
+
+Claude Code がなくても使える。Copilot 自身がコードを読んで疑わしいバグの一覧を書き、ツールが同じ方法で確かめる。
+
+Copilot ではまだ動かしていない。入れ方は [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/plugins-finding-installing) と [VS Code](https://code.visualstudio.com/docs/copilot/customization/agent-plugins) の公式文書に従って書いた。代わりに、Claude Code の Sonnet 5.6（effort は `medium`）に同じスキルの手順を自分で実行させ、[計測の結果](#計測の結果)の題材2つで2回ずつ試した。4回とも、わざと入れた10個のバグを全部見つけ、誤報はなかった。1回あたり3〜5分、費用は定価で平均0.55ドルだった。
+
+Copilot CLI ではシェルからプラグインを入れる。
+
+```
+copilot plugin marketplace add hirunefu/ordering-bugs
+copilot plugin install ordering-bugs@ordering-bugs
+```
+
+VS Code では、コマンドパレットで「Chat: Install Plugin from Source」を実行し、`https://github.com/hirunefu/ordering-bugs` を入力する。組織の設定でプラグインを使えない場合は、スキルをコピーする。次のディレクトリは Copilot CLI と VS Code の両方が読む。
+
+```
+git clone https://github.com/hirunefu/ordering-bugs
+mkdir -p ~/.copilot/skills
+cp -R ordering-bugs/skills/* ~/.copilot/skills/
+```
+
+リポジトリで作業する全員と共有するなら、そのリポジトリの `.github/skills/` にコピーする。
+
+Go のモジュールのルートディレクトリで Copilot を起動し、次のように頼む。VS Code ではエージェントモードを使う。
+
+```
+/ordering-bugs スキルを GUARANTEES.md terraform ./services/orders/... に対して使って
+```
+
+VS Code では、プラグインで入れたスキルの名前の前にプラグインの名前が付き、`/ordering-bugs:ordering-bugs` になる。Copilot CLI の `/skills list` で、スキルが読み込まれているかと、その名前を確かめられる。まだ許可していなければ、Copilot は `go run` を実行する前に許可を求める。結果は同じく `ordering/` にできる。どの流れから始めるかを調べる `ordering-survey` も同じように使える。
+
+Claude Code で使う場合との違いは次のとおり。
+
+- モデルは Copilot の側で選ぶ。`find` のオプションは使えない。
+- 「計測の結果」の表に、この使い方は入っていない。
+- コードは Copilot に送られる。スキルは、ツールがまとめた `ordering/question.md` だけを読むように指示する。ただし、Copilot がほかのファイルを開くことは防げない。
+- テストは、次の節で説明するサンドボックスの中で実行する。Copilot CLI にも独自のサンドボックスがあり、初期設定では無効になっている。有効にすると、その中ではこのツールのサンドボックスが起動しない可能性がある。
 
 ## 外に送るもの
 

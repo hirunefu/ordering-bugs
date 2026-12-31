@@ -1,12 +1,14 @@
 // Command ordering packs Go source for a model to read, and checks the bugs the model suspects.
 //
 //	go run ordering.go pack [-part N] <package pattern | file | directory>...
-//	go run ordering.go check [-seconds 20] <directory with replay_test.go and bugs.txt>
+//	go run ordering.go ask [-dir ordering] <what pack takes>...
+//	go run ordering.go check [-sandbox] [-seconds 20] <directory with replay_test.go and bugs.txt>
 //	go run ordering.go find [-dir ordering] [-model sonnet] [-effort low] [-calls 4] <what pack takes>...
 //
 // find asks a model for the suspected bugs with as few and as short calls of Claude Code as it can,
 // and runs check on the answer. The tests that the model wrote run without network, cannot write
-// outside a temporary directory and cannot read the home directory.
+// outside a temporary directory and cannot read the home directory. ask only writes down what find
+// would ask, for an agent that answers by itself and then runs check.
 //
 // It uses only the standard library and never changes existing files. check writes bugs_test.go and
 // REPORT.md into the given directory; every fix is applied to temporary copies of the repository.
@@ -40,12 +42,14 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: ordering.go pack|check|find ...")
+		fail("usage: ordering.go pack|ask|check|find ...")
 	}
 	var err error
 	switch os.Args[1] {
 	case "pack":
 		err = pack(os.Stdout, os.Args[2:])
+	case "ask":
+		err = ask(os.Stdout, os.Args[2:])
 	case "check":
 		err = check(os.Stdout, os.Args[2:])
 	case "find":
@@ -740,11 +744,12 @@ func (t *tree) replay(binary, pkg string, j job, extra ...string) (result, error
 func check(out io.Writer, args []string) error {
 	flags := flag.NewFlagSet("check", flag.ExitOnError)
 	seconds := flags.Float64("seconds", 20, "time to search the fixed code for more broken sequences")
+	boxed := flags.Bool("sandbox", false, "run the tests in a sandbox")
 	flags.Parse(args)
 	if flags.NArg() != 1 {
 		return errors.New("usage: check <directory with replay_test.go and bugs.txt>")
 	}
-	_, err := examine(out, flags.Arg(0), *seconds, false)
+	_, err := examine(out, flags.Arg(0), *seconds, *boxed)
 	return err
 }
 
@@ -1416,26 +1421,10 @@ func find(out io.Writer, args []string) error {
 	if flags.NArg() == 0 {
 		return errors.New("usage: find GUARANTEES.md [config files or directories] <package pattern>...")
 	}
-	if _, err := os.Stat(*dir); err == nil {
-		return fmt.Errorf("%s exists already", *dir)
-	}
-	if !*open {
-		if _, err := sandbox(os.TempDir()); err != nil {
-			return err
-		}
-	}
-	if err := ready(); err != nil {
-		return err
-	}
-	code, err := packed(flags.Args(), true)
+	code, first, err := question(*dir, !*open, flags.Args())
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(*dir, 0o755); err != nil {
-		return err
-	}
-	name := notWord.ReplaceAllString(filepath.Base(*dir), "")
-	first := code + "\n" + strings.NewReplacer("PACKAGE", name, "DIRECTORY", *dir).Replace(findText)
 	known := importable(code)
 	c, err := talk(*model, *effort)
 	if err != nil {
@@ -1478,6 +1467,45 @@ func find(out io.Writer, args []string) error {
 		}
 		prompt = strings.Replace(againText, "OUTPUT", strings.TrimSpace(corrected+text.String()), 1)
 	}
+}
+
+// question makes sure that an answer can be checked, creates the directory for it, and returns the code
+// and the whole text to ask.
+func question(dir string, boxed bool, args []string) (code, text string, err error) {
+	if _, err := os.Stat(dir); err == nil {
+		return "", "", fmt.Errorf("%s exists already", dir)
+	}
+	if boxed {
+		if _, err := sandbox(os.TempDir()); err != nil {
+			return "", "", err
+		}
+	}
+	if err := ready(); err != nil {
+		return "", "", err
+	}
+	if code, err = packed(args, true); err != nil {
+		return "", "", err
+	}
+	name := notWord.ReplaceAllString(filepath.Base(dir), "")
+	return code, code + "\n" + strings.NewReplacer("PACKAGE", name, "DIRECTORY", dir).Replace(findText), os.MkdirAll(dir, 0o755)
+}
+
+// ask writes the question of find into a file.
+func ask(out io.Writer, args []string) error {
+	flags := flag.NewFlagSet("ask", flag.ExitOnError)
+	dir := flags.String("dir", "ordering", "directory for the question and the answer; it must not exist yet")
+	open := flags.Bool("no-sandbox", false, "do not test whether check can use a sandbox")
+	flags.Parse(args)
+	if flags.NArg() == 0 {
+		return errors.New("usage: ask GUARANTEES.md [config files or directories] <package pattern>...")
+	}
+	_, text, err := question(*dir, !*open, flags.Args())
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(*dir, "question.md")
+	fmt.Fprintf(out, "Wrote %s, %d lines. Read all of it.\n", path, strings.Count(text, "\n"))
+	return os.WriteFile(path, []byte(text), 0o644)
 }
 
 var goLine = regexp.MustCompile(`(?m)^go 1\.(\d+)`)

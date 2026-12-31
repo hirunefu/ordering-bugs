@@ -9,7 +9,7 @@ allowed-tools: Bash(grep *) Bash(git grep *) Bash(git ls-files *)
 
 Write only into `ordering/`: the survey goes to `ordering/SURVEY.md`. Do not change code, deploy, run Terraform, or read secrets, `.env` files or Terraform state. Write "unknown" where the code does not tell; do not guess. Give file and line for every claim.
 
-Look only at $ARGUMENTS if it names directories.
+If the user named directories, look only at those: $ARGUMENTS
 
 ## 1. Find the places without reading whole files
 

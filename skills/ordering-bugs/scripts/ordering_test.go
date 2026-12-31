@@ -572,6 +572,27 @@ func TestFind(t *testing.T) {
 	})
 }
 
+func TestAskAndCheckInTheSandbox(t *testing.T) {
+	dir := repository(t, configBug)
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(dir, "ordering", name))
+		return string(data)
+	}
+	replayText, bugsText := read("replay_test.go"), read("bugs.txt")
+	t.Chdir(dir)
+	want(t, output(ask, "terraform", "./order"), "error: ordering exists already")
+	os.RemoveAll("ordering")
+	out := output(ask, "terraform", "./order")
+	if strings.Contains(out, "sandbox") {
+		t.Skip(out)
+	}
+	want(t, out, "Wrote ordering/question.md")
+	want(t, read("question.md"), "func (s *Shop) Reserve()", "package ordering\n", "=== bugs.txt")
+	os.WriteFile("ordering/replay_test.go", []byte(replayText), 0o644)
+	os.WriteFile("ordering/bugs.txt", []byte(bugsText), 0o644)
+	want(t, output(check, "-sandbox", "-seconds", "1", "ordering"), "1 of 1 bugs confirmed")
+}
+
 func TestImports(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "replay_test.go")
 	os.WriteFile(path, []byte("package ordering\n\nimport (\n\t\"fmt\"\n\t\"example.com/shop/order\"\n)\n"), 0o644)
